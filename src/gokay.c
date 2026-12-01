@@ -3,6 +3,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 #define STDIN 0
@@ -26,15 +27,16 @@ int main(int argc, char **argv)
     char *src_path;
 
     if (argc > 3)
-    {
         usage();
-    }
 
     switch (argc)
     {
         case 3:
         {
-            src_path = argv[2];
+            if ((strcmp(argv[1], "-f")) == 0)
+                src_path = argv[2];
+            else
+                usage();
         } break;
         case 1:
         {
