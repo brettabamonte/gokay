@@ -4,11 +4,22 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
+
+#if defined(_WIN32) || defined(_WIN64)
+    #include <io.h>
+#else
+    #include <unistd.h>
+#endif
 
 #define STDIN 0
 
-__attribute__((noreturn)) static void usage(void)
+#if defined(_WIN32) || defined(_WIN64)
+    #define COMPILER_INTRINSIC __declspec(noreturn)
+#else
+    #define COMPILER_INTRINSIC __attribute__((noreturn))
+#endif
+
+COMPILER_INTRINSIC static void usage(void)
 {
     puts("Gokay " VERSION_STRING
          " usage:\n"
