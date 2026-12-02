@@ -1,5 +1,6 @@
 
 #include "gokay.h"
+#include "lexer.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,8 +35,10 @@ COMPILER_INTRINSIC static void usage(void)
 int main(int argc, char **argv)
 {
     FILE *fp;
-    int ch;
+    unsigned char buf[1];
+    size_t bytes_read;
     char *src_path;
+    Lexer *lexer;
 
     if (argc > 3)
         usage();
@@ -61,7 +64,7 @@ int main(int argc, char **argv)
 
     if (src_path)
     {
-        if ((fp = fopen(src_path, "r")) == NULL)
+        if ((fp = fopen(src_path, "rb")) == NULL)
         {
             fprintf(stderr, "Unable to open source file: %s\n", src_path);
             return 1;
@@ -69,7 +72,7 @@ int main(int argc, char **argv)
     }
     else
     {
-        if ((fp = fdopen(STDIN, "r")) == NULL)
+        if ((fp = fdopen(STDIN, "rb")) == NULL)
         {
             fprintf(stderr, "Unable to read from stdin\n");
             return 1;
@@ -77,9 +80,15 @@ int main(int argc, char **argv)
 
     }
 
-    while ((ch = fgetc(fp)) != EOF)
+    if ((lexer = lexer_new()) == NULL)
     {
-        printf("%c", (char)ch);
+        perror("lexer_new creation");
+        return 1;
+    }
+    
+    while((bytes_read = fread(buf, sizeof(*buf), 1, fp)))
+    {
+        lexer_run(lexer, buf, bytes_read);
     }
 
     fclose(fp);
