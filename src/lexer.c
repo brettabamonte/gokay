@@ -2,8 +2,8 @@
  * inspo: https://go.dev/talks/2011/lex.slide
  */
 
-#include <stdlib.h>
 #include "lexer.h"
+
 
 static const char* KEYWORDS[] = {
     "break", "default",  "func", "interface", "select",
@@ -22,79 +22,115 @@ static const char *OPERATORS_AND_PUNC[] = {
     "&^", "&^=", "~"
 };
 
-typedef struct Lexer {
-    const char      *name;
-    unsigned char   *buf;
-    int             buf_size;
-    int             start;
-    int             pos;
-    int             width;
-    void**          items; //TODO: strongly type this array
-} Lexer;
-
-
-static StateFnPtr* lex_text(Lexer *lexer);
-
+static StateFn lex_text(Lexer *lexer);
 
 /* public api */
 
-Lexer* lexer_new(void)
+int lexer_init(Lexer *lexer, FILE *fp, unsigned char *buf, size_t max_buf_size, size_t file_size, int(*fill_buf_cb)(void *dst, FILE *fp, int file_size, int pos))
 {
-    Lexer *res;
-    res = (Lexer *)malloc(sizeof(*res));
-    if (res == NULL)
-        return NULL;
+    assert(fill_buf_cb);
 
-    memset(res, '\0', sizeof(*res));
-    return res;
+    lexer->fp = fp;
+    //lexer->name = ?;
+    lexer->buf = buf;
+    lexer->fill_buf = fill_buf_cb;
+    //lexer->items = ?;
+    lexer->max_buf_size = max_buf_size;
+    lexer->file_size = file_size;
+    lexer->start = 0;
+    lexer->pos = 0;
+    lexer->chunk = 0;
+    
+    if ((lexer->cur_buf_size = fill_buf_cb(buf, fp, file_size, 0)) < 1)
+        return -1; //TODO: better error handling
+
+    return 0;
 }
 
 void lexer_run(Lexer *lexer, unsigned char *buf, size_t n)
 {
-    StateFn state;
-    StateFnPtr *fn_ptr;
-
-    //lexer->name = ?;
-    lexer->buf = buf;
-    lexer->buf_size = n;
-    lexer->start = 0;
-    lexer->pos = 0;
-    //lexer->width = ?;
-    //lexer->items = ?;
-
-    for(state = &lex_text; state != NULL;)
-    {
-        if ((fn_ptr = state(lexer)) == NULL)
-            return;
-        state = fn_ptr->ptr;
-    }
+    StateFn state = { lex_text };
+    while (state.next != NULL)
+        state = state.next(lexer);
     return;
 }
 
 /* internal lexer functions */
-//TODO: instead of int have token type or preprocessor directive
-int lexer_next(Lexer *lexer)
+static inline int should_fill_buf(Lexer *lexer)
 {
-    if (lexer->pos + 1 >= lexer->buf_size)
+    if (lexer->pos == ((lexer->chunk * lexer->max_buf_size) + lexer->cur_buf_size))
+    {
+        lexer->chunk++;
+        return 1;
+    }
+    else
+        return 0;
+}
+
+//TODO: instead of int have token type or preprocessor directive
+static int lexer_next(Lexer *lexer)
+{
+    if (lexer->pos + 1 > lexer->file_size)
         return -1;
     return (int)lexer->buf[lexer->pos+1];
 }
 
-void lexer_emit(Lexer *lexer)
+static int lexer_current(Lexer *lexer)
 {
+    int fill_buf_res;
+    if (should_fill_buf(lexer))
+    {
+        if((fill_buf_res = lexer->fill_buf(lexer->buf, lexer->fp, lexer->file_size, lexer->pos)) == -1)
+            return -1; //TODO: better err handling
+        else if (fill_buf_res == 0)
+            return -1; //TODO: better err handling / signal to client that eof reached
+    }
+    return lexer->buf[((lexer->chunk) ? (lexer->pos - (lexer->max_buf_size * lexer->chunk)) : lexer->pos)];
+}
+
+static void lexer_emit(Lexer *lexer)
+{
+    //TODO: what to do if it's a noop?
+    if (lexer->pos > lexer->start)
+    {
+        write(1, lexer->buf + (lexer->start - (lexer->max_buf_size * lexer->chunk)), lexer->pos - lexer->start);
+        lexer->start = lexer->pos;
+    }
+    return;
+}
+
+static void lexer_ignore(Lexer *lexer)
+{
+    lexer->start++;
+    lexer->pos++;
+}
+
+static void lexer_advance(Lexer *lexer)
+{
+    lexer->pos++;
     return;
 }
 
 /* internal state functions */
 
-static StateFnPtr* lex_text(Lexer *lexer)
+static StateFn lex_text(Lexer *lexer)
 {
-    if (lexer_next(lexer) == "p")
+    int tmp;
+    tmp = lexer_current(lexer);
+    switch (tmp)
     {
-        printf("p");
-        return &lex_text;
+        case 0:
+        case -1:
+        {
+            return (StateFn) { NULL };
+        } break;
+        default:
+        {
+            lexer_advance(lexer);
+            lexer_emit(lexer);
+            return (StateFn) { lex_text };
+        }
     }
-    return NULL;
 }
 
 

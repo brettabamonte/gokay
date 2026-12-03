@@ -1,7 +1,17 @@
 #ifndef _LEXER_H
 #define _LEXER_H 1
 
+#include <assert.h>
 #include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#if defined(_WIN32) || defined(_WIN64)
+    #include <io.h>
+#else
+    #include <unistd.h>
+#endif
 
 #define TOKEN_CLASS_IDENTIFIER            0x01
 #define TOKEN_CLASS_KEYWORD               0x02
@@ -83,7 +93,20 @@
 #define TOKEN_VAL_OPERATOR_AND_PUNC_BIT_CLEAR_ASSIGN    0x2F
 #define TOKEN_VAL_OPERATOR_AND_PUNC_TILDE               0x30
 
-typedef struct Lexer Lexer;
+typedef struct Lexer {
+    FILE            *fp;
+    const char      *name;
+    unsigned char   *buf;
+    int             (*fill_buf)(void *dst, FILE *fp, int file_size, int pos);
+    void**          items; //TODO: strongly type this array
+    int             max_buf_size;
+    int             cur_buf_size;
+    int             file_size;
+    int             start;
+    int             pos;
+    int             width;
+    int             chunk;
+} Lexer;
 
 typedef struct Token {
     char            *filename;
@@ -94,13 +117,15 @@ typedef struct Token {
     unsigned char   tval;
 } Token;
 
-typedef struct StateFnPtr {
-    struct StateFnPtr* ptr;
-} StateFnPtr;
+struct StateFn;
+typedef struct StateFn (*StateHandler)(Lexer *lexer);
+struct StateFn {
+    StateHandler next;
+};
+typedef struct StateFn StateFn;
 
-typedef StateFnPtr*(*StateFn)(Lexer *lexer);
 
-Lexer*  lexer_new(void);
-void    lexer_run(Lexer *lexer, unsigned char *buf, size_t n);
+int     lexer_init(Lexer *lexer, FILE *fp, unsigned char *buf, size_t max_buf_size, size_t file_size, int(*fill_buf_cb)(void *dst, FILE *fp, int file_size, int pos));
+void    lexer_run(Lexer *lexer);
 
 #endif

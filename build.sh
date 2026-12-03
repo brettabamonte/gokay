@@ -3,7 +3,7 @@
 set -euo pipefail
 
 compiler="clang"
-compile_flags="-Wall -std=c89 -Iinclude"
+compile_flags="-Wall -std=c99 -Iinclude"
 src_files="./src/*.c"
 target="bin"
 conf="release"

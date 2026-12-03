@@ -2,23 +2,10 @@
 #include "gokay.h"
 #include "lexer.h"
 
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
+#define STDIN       0
+#define CHUNK_SIZE  1024
 
-#if defined(_WIN32) || defined(_WIN64)
-    #include <io.h>
-#else
-    #include <unistd.h>
-#endif
-
-#define STDIN 0
-
-#if defined(_WIN32) || defined(_WIN64)
-    #define COMPILER_INTRINSIC __declspec(noreturn)
-#else
-    #define COMPILER_INTRINSIC __attribute__((noreturn))
-#endif
+static int fill_buf(void *dst, FILE *fp, int file_size, int pos);
 
 COMPILER_INTRINSIC static void usage(void)
 {
@@ -34,11 +21,14 @@ COMPILER_INTRINSIC static void usage(void)
 
 int main(int argc, char **argv)
 {
-    FILE *fp;
-    unsigned char buf[1];
-    size_t bytes_read;
-    char *src_path;
-    Lexer *lexer;
+    FILE    *fp;
+    u8      buf[CHUNK_SIZE];
+    size_t  bytes_read;
+    long    file_size, file_pos;
+    char    *src_path;
+    Lexer   lexer;
+
+    file_size = file_pos = 0;
 
     if (argc > 3)
         usage();
@@ -62,9 +52,12 @@ int main(int argc, char **argv)
         }
     }
 
+    // open file stream
     if (src_path)
     {
-        if ((fp = fopen(src_path, "rb")) == NULL)
+        char file_path[2048];
+        utils_build_path_relative(file_path, src_path, strlen(src_path));
+        if ((fp = fopen(file_path, "rb")) == NULL)
         {
             fprintf(stderr, "Unable to open source file: %s\n", src_path);
             return 1;
@@ -80,18 +73,40 @@ int main(int argc, char **argv)
 
     }
 
-    if ((lexer = lexer_new()) == NULL)
+    // get file length
+    fseek(fp, 0L, SEEK_END);
+    if ((file_size = ftell(fp)) == -1)
     {
-        perror("lexer_new creation");
+        perror("getting file size");
         return 1;
     }
-    
-    while((bytes_read = fread(buf, sizeof(*buf), 1, fp)))
-    {
-        lexer_run(lexer, buf, bytes_read);
-    }
+    rewind(fp);
+
+    lexer_init(&lexer, fp, buf, CHUNK_SIZE, file_size, &fill_buf);
+    lexer_run(&lexer);
 
     fclose(fp);
 
 	return 0;
+}
+
+
+static int fill_buf(void *dst, FILE *fp, int file_size, int pos)
+{
+    int remaining, btread, bread;
+    remaining = file_size - pos;
+    btread = remaining >= CHUNK_SIZE ? CHUNK_SIZE : remaining;
+
+    if ((bread = fread(dst, 1, btread, fp)) == 0)
+    {
+        if (feof(fp))
+            return 0;
+        else
+            return -1; //TODO: better err handling?
+    }
+
+    if (bread < CHUNK_SIZE)
+        memset((char*)dst+bread, '\0', CHUNK_SIZE - bread);
+
+    return bread;
 }
