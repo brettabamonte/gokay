@@ -23,6 +23,8 @@ static const char *OPERATORS_AND_PUNC[] = {
 };
 
 static StateFn lex_text(Lexer *lexer);
+static StateFn lex_comment(Lexer *lexer);
+static StateFn lex_whitespace(Lexer *lexer);
 
 /* public api */
 
@@ -70,9 +72,10 @@ static inline int should_fill_buf(Lexer *lexer)
 //TODO: instead of int have token type or preprocessor directive
 static int lexer_next(Lexer *lexer)
 {
-    if (lexer->pos + 1 > lexer->file_size)
-        return -1;
-    return (int)lexer->buf[lexer->pos+1];
+    int pos_offset = (lexer->pos - (lexer->max_buf_size * lexer->chunk));
+    if (pos_offset + 1 >= lexer->cur_buf_size)
+        return -1; //TODO: better err handling
+    return lexer->buf[pos_offset + 1];
 }
 
 static int lexer_current(Lexer *lexer)
@@ -139,24 +142,16 @@ static StateFn lex_text(Lexer *lexer)
         {
             return (StateFn) { NULL };
         } break;
-        case "/":
+        case 0x20: // space
+        case 0x09: // tab
+        case 0x0A: // newline
+        case 0x0D: // carriage return
         {
-            int next;
-            next = lexer_next(lexer);
-            if (next == "/" || next == "*")
-            {
-                if ((lexer_skip_until(lexer, (int)"/")) == -1)
-                    return (StateFn) { NULL }; //TODO: emit useful error messaging when running into linting issue
-
-                if ((lexer_previous(lexer)) == (int)"*")
-                    return (StateFn) { lex_text };
-                else if ((lexer_next(lexer)) == (int)"/")
-                {
-                    return (StateFn) { lex_text };
-                }
-            }
-            else
-                return (StateFn) { NULL }; //TODO: emit useful error messaging when running into linting issue
+            return (StateFn) { lex_whitespace };
+        } break;
+        case 0x2F: // '/'
+        {
+            return (StateFn) { lex_comment };
         } break;
         default:
         {
@@ -169,22 +164,71 @@ static StateFn lex_text(Lexer *lexer)
 
 static StateFn lex_comment(Lexer *lexer)
 {
-    int tmp;
-    tmp = lexer_next(lexer);
-    switch (tmp)
+    int next;
+    next = lexer_next(lexer);
+    switch (next)
     {
-        case 0:
-        case -1:
+        case 0x2A:
         {
-            return (StateFn) { NULL };
+            while (1)
+            {
+                if ((lexer_skip_until(lexer, 0x2A)) != 0)
+                    return (StateFn) { NULL }; //TODO: emit useful error messaging when running into linting issue
+                if ((lexer_next(lexer)) == 0x2F)
+                {
+                    lexer_advance(lexer);
+                    lexer_advance(lexer);
+                    lexer_ignore(lexer);
+                    return (StateFn) { lex_text };
+                }
+                else
+                {
+                    lexer_advance(lexer);
+                    lexer_ignore(lexer);
+                }
+            }
+
         } break;
-        case "*"
+        case 0x2F:
+        {
+            if((lexer_skip_until(lexer, 0x0A)) == -1)
+                return (StateFn) { NULL }; //TODO: emit useful error messaging when running into linting issue
+            lexer_advance(lexer);
+            lexer_ignore(lexer);
+            return (StateFn) { lex_text };
+        } break;
+        default:
+        {
+            return (StateFn) { NULL }; //TODO: emit useful error messaging when running into linting issue
+        }
     }
 }
 
-static StateFn lex_literal(Lexer *lexer)
+static StateFn lex_whitespace(Lexer *lexer)
 {
-    
+    int next;
+
+    while (1)
+    {
+        next = lexer_next(lexer);
+        switch (next)
+        {
+            case 0x20: // space
+            case 0x09: // tab
+            case 0x0A: // newline
+            case 0x0D: // carriage return
+            {
+                lexer_advance(lexer);
+                lexer_ignore(lexer);
+            } break;
+            default:
+            {
+                lexer_advance(lexer);
+                lexer_ignore(lexer);
+                return (StateFn) { lex_text };
+            };
+        }
+    }
 }
 
 
