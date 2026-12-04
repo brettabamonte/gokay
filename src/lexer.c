@@ -99,16 +99,31 @@ static void lexer_emit(Lexer *lexer)
     return;
 }
 
+static int lexer_skip_until(Lexer *lexer, int target)
+{
+    int cur;
+    cur = lexer_current(lexer);
+    for(; cur != target && cur != -1; cur = lexer_current(lexer))
+        lexer->start = ++lexer->pos;
+    return cur == target ? 0 : cur;
+}
+
 static void lexer_ignore(Lexer *lexer)
 {
-    lexer->start++;
-    lexer->pos++;
+    lexer->start = lexer->pos;
 }
 
 static void lexer_advance(Lexer *lexer)
 {
     lexer->pos++;
     return;
+}
+
+static int lexer_previous(Lexer *lexer)
+{
+    if ((lexer->pos - (lexer->max_buf_size * lexer->chunk)) == 0)
+        return -1;
+    return lexer->buf[((lexer->chunk) ? ((lexer->pos - 1) - (lexer->max_buf_size * lexer->chunk)) : lexer->pos - 1)];
 }
 
 /* internal state functions */
@@ -124,6 +139,25 @@ static StateFn lex_text(Lexer *lexer)
         {
             return (StateFn) { NULL };
         } break;
+        case "/":
+        {
+            int next;
+            next = lexer_next(lexer);
+            if (next == "/" || next == "*")
+            {
+                if ((lexer_skip_until(lexer, (int)"/")) == -1)
+                    return (StateFn) { NULL }; //TODO: emit useful error messaging when running into linting issue
+
+                if ((lexer_previous(lexer)) == (int)"*")
+                    return (StateFn) { lex_text };
+                else if ((lexer_next(lexer)) == (int)"/")
+                {
+                    return (StateFn) { lex_text };
+                }
+            }
+            else
+                return (StateFn) { NULL }; //TODO: emit useful error messaging when running into linting issue
+        } break;
         default:
         {
             lexer_advance(lexer);
@@ -131,6 +165,26 @@ static StateFn lex_text(Lexer *lexer)
             return (StateFn) { lex_text };
         }
     }
+}
+
+static StateFn lex_comment(Lexer *lexer)
+{
+    int tmp;
+    tmp = lexer_next(lexer);
+    switch (tmp)
+    {
+        case 0:
+        case -1:
+        {
+            return (StateFn) { NULL };
+        } break;
+        case "*"
+    }
+}
+
+static StateFn lex_literal(Lexer *lexer)
+{
+    
 }
 
 
