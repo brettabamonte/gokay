@@ -91,13 +91,14 @@ static int lexer_current(Lexer *lexer)
     return lexer->buf[((lexer->chunk) ? (lexer->pos - (lexer->max_buf_size * lexer->chunk)) : lexer->pos)];
 }
 
-static void lexer_emit(Lexer *lexer)
+static void lexer_emit(Lexer *lexer, TokenClass tclass)
 {
-
     //TODO: what to do if it's a noop?
+    Token token;
     if (lexer->pos > lexer->start)
     {
-        write(1, lexer->buf + (lexer->start - (lexer->max_buf_size * lexer->chunk)), lexer->pos - lexer->start);
+        token = (Token) { &lexer->buf[((lexer->chunk) ? (lexer->start - (lexer->max_buf_size * lexer->chunk)) : lexer->start)], lexer->pos - lexer->start, tclass };
+        ringbuf_add(lexer->ring_buf, (void*)&token);
         lexer->start = lexer->pos;
     }
     return;
@@ -141,6 +142,7 @@ static StateFn lex_text(Lexer *lexer)
         case 0:
         case -1:
         {
+            lexer_emit(lexer, TOKEN_CLASS_EOF);
             return (StateFn) { NULL };
         } break;
         case 0x20: // space
@@ -157,13 +159,13 @@ static StateFn lex_text(Lexer *lexer)
         case TOKEN_VAL_OPERATOR_AND_PUNC_PLUS:
         {
             lexer_advance(lexer);
-            lexer_emit(lexer);
+            lexer_emit(lexer, TOKEN_CLASS_OPERATORS_AND_PUNC);
             return (StateFn) { lex_text };
         } break;
         default:
         {
             lexer_advance(lexer);
-            lexer_emit(lexer);
+            lexer_emit(lexer, TOKEN_CLASS_LITERAL);
             return (StateFn) { lex_text };
         }
     }

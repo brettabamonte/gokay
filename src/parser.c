@@ -14,6 +14,21 @@ void parser_init(Parser *parser, RingBuf *ring_buf)
 
 int parser_run(Parser *parser)
 {
+    Token curr;
+    while (1)
+    {
+        curr = (*(Token *) ringbuf_get(parser->ring_buf));
 
-    return 0;
+        switch (curr.tclass)
+        {
+            case TOKEN_CLASS_EOF:
+            {
+                return 1;
+            } break;
+            default:
+            {
+                write(1, curr.start, curr.len);
+            };
+        }
+    }
 }

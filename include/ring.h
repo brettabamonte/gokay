@@ -1,10 +1,13 @@
 #ifndef _RING_H
 #define _RING_H 1
 
+#include "types.h"
+
 #include <assert.h>
+#include <string.h>
 
 typedef struct RingBuf {
-    void **items;
+    void *items;
     int  item_size;
     int  len;
     int  r_idx;

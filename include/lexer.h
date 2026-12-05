@@ -15,10 +15,14 @@
     #include <unistd.h>
 #endif
 
-#define TOKEN_CLASS_IDENTIFIER            0x01
-#define TOKEN_CLASS_KEYWORD               0x02
-#define TOKEN_CLASS_OPERATORS_AND_PUNC    0x03
-#define TOKEN_CLASS_LITERAL               0x04
+typedef enum {
+    TOKEN_CLASS_IDENTIFIER,
+    TOKEN_CLASS_KEYWORD,
+    TOKEN_CLASS_OPERATORS_AND_PUNC,
+    TOKEN_CLASS_LITERAL,
+    TOKEN_CLASS_EOF
+} TokenClass;
+
 
 #define TOKEN_VAL_KEYWORD_BREAK         0x01
 #define TOKEN_VAL_KEYWORD_DEFAULT       0x02
@@ -96,12 +100,9 @@
 #define TOKEN_VAL_OPERATOR_AND_PUNC_TILDE               0x30
 
 typedef struct Token {
-    char            *filename;
-    int             lineno;
-    int             colstart;
-    int             colend;
-    unsigned char   tclass;
-    unsigned char   tval;
+    unsigned char   *start;
+    int             len;
+    TokenClass      tclass;
 } Token;
 
 typedef struct Lexer {
