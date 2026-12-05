@@ -28,7 +28,7 @@ static StateFn lex_whitespace(Lexer *lexer);
 
 /* public api */
 
-int lexer_init(Lexer *lexer, FILE *fp, unsigned char *buf, size_t max_buf_size, size_t file_size, int(*fill_buf_cb)(void *dst, FILE *fp, int file_size, int pos))
+int lexer_init(Lexer *lexer, FILE *fp, RingBuf *ring_buf, unsigned char *buf, size_t max_buf_size, size_t file_size, int(*fill_buf_cb)(void *dst, FILE *fp, int file_size, int pos))
 {
     assert(fill_buf_cb);
 
@@ -36,13 +36,13 @@ int lexer_init(Lexer *lexer, FILE *fp, unsigned char *buf, size_t max_buf_size, 
     //lexer->name = ?;
     lexer->buf = buf;
     lexer->fill_buf = fill_buf_cb;
-    //lexer->items = ?;
+    lexer->ring_buf = ring_buf;
     lexer->max_buf_size = max_buf_size;
     lexer->file_size = file_size;
     lexer->start = 0;
     lexer->pos = 0;
     lexer->chunk = 0;
-    
+
     if ((lexer->cur_buf_size = fill_buf_cb(buf, fp, file_size, 0)) < 1)
         return -1; //TODO: better error handling
 
@@ -93,6 +93,7 @@ static int lexer_current(Lexer *lexer)
 
 static void lexer_emit(Lexer *lexer)
 {
+
     //TODO: what to do if it's a noop?
     if (lexer->pos > lexer->start)
     {
@@ -152,6 +153,12 @@ static StateFn lex_text(Lexer *lexer)
         case 0x2F: // '/'
         {
             return (StateFn) { lex_comment };
+        } break;
+        case TOKEN_VAL_OPERATOR_AND_PUNC_PLUS:
+        {
+            lexer_advance(lexer);
+            lexer_emit(lexer);
+            return (StateFn) { lex_text };
         } break;
         default:
         {

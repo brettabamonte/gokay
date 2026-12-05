@@ -1,6 +1,9 @@
 #ifndef _GOKAY_H
 #define _GOKAY_H
 
+#include "lexer.h"
+#include "ring.h"
+#include "parser.h"
 #include "types.h"
 #include "utils.h"
 
@@ -9,8 +12,13 @@
 #include <string.h>
 
 #if defined(_WIN32) || defined(_WIN64)
+    #include <errhandlingapi.h>
     #include <io.h>
+    #include <processthreadsapi.h>
+    #include <synchapi.h>
+    #include <Windows.h>
 #else
+    #include <pthread.h>
     #include <unistd.h>
 #endif
 

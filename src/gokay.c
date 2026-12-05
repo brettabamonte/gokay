@@ -1,11 +1,29 @@
 
 #include "gokay.h"
-#include "lexer.h"
 
-#define STDIN       0
-#define CHUNK_SIZE  1024
+#define STDIN               0
+#define CHUNK_SIZE          1024
+#define TOKEN_CIR_BUF_SIZE  64
 
-static int fill_buf(void *dst, FILE *fp, int file_size, int pos);
+static int fill_buf(void *dst, FILE *fp, int file_size, int pos)
+{
+    int remaining, btread, bread;
+    remaining = file_size - pos;
+    btread = remaining >= CHUNK_SIZE ? CHUNK_SIZE : remaining;
+
+    if ((bread = fread(dst, 1, btread, fp)) == 0)
+    {
+        if (feof(fp))
+            return 0;
+        else
+            return -1; //TODO: better err handling?
+    }
+
+    if (bread < CHUNK_SIZE)
+        memset((char*)dst+bread, '\0', CHUNK_SIZE - bread);
+
+    return bread;
+}
 
 COMPILER_INTRINSIC static void usage(void)
 {
@@ -26,7 +44,10 @@ int main(int argc, char **argv)
     size_t  bytes_read;
     long    file_size, file_pos;
     char    *src_path;
+    Parser  parser;
     Lexer   lexer;
+    Token   tokens[TOKEN_CIR_BUF_SIZE];
+    RingBuf ring_buf;
 
     file_size = file_pos = 0;
 
@@ -82,31 +103,43 @@ int main(int argc, char **argv)
     }
     rewind(fp);
 
-    lexer_init(&lexer, fp, buf, CHUNK_SIZE, file_size, &fill_buf);
-    lexer_run(&lexer);
+    ringbuf_init(&ring_buf, &tokens, TOKEN_CIR_BUF_SIZE, sizeof(*tokens));
+    lexer_init(&lexer, fp, &ring_buf, buf, CHUNK_SIZE, file_size, &fill_buf);
+    parser_init(&parser, &ring_buf);
+
+    #ifdef WIN
+        HANDLE lexer_thread = CreateThread(NULL, 0, &lexer_run, &lexer, 0, NULL); //TODO: should we get thread id ?
+        HANDLE parser_thread = CreateThread(NULL, 0, &parser_run, &parser, 0, NULL); //TODO: should we get thread id ?
+        const HANDLE threads[2] = { lexer_thread, parser_thread };
+        int thread_res = WaitForMultipleObjects(2, threads, 1, INFINITE);
+        switch (thread_res)
+        {
+            case WAIT_ABANDONED_0:
+            {
+                fprintf(stderr, "lexer thread has abandoned mutex object.");
+            } break;
+            case WAIT_ABANDONED_0 + 1:
+            {
+                fprintf(stderr, "parser thread has abandoned mutex object.");
+            } break;
+            case WAIT_TIMEOUT:
+            {
+                fprintf(stderr, "threads didnt complete in time.");
+            } break;
+            case WAIT_FAILED:
+            {
+                int failing_thread_err_code = GetLastError();
+                fprintf(stderr, "thread failed with error code: %d");
+            } break;
+        }
+    #elif POSIX
+        fprintf(stderr, "multi threaded lexical analysis not implemented.");
+    #else
+        fprintf(stderr, "wtf did u do");
+    #endif
 
     fclose(fp);
 
 	return 0;
 }
 
-
-static int fill_buf(void *dst, FILE *fp, int file_size, int pos)
-{
-    int remaining, btread, bread;
-    remaining = file_size - pos;
-    btread = remaining >= CHUNK_SIZE ? CHUNK_SIZE : remaining;
-
-    if ((bread = fread(dst, 1, btread, fp)) == 0)
-    {
-        if (feof(fp))
-            return 0;
-        else
-            return -1; //TODO: better err handling?
-    }
-
-    if (bread < CHUNK_SIZE)
-        memset((char*)dst+bread, '\0', CHUNK_SIZE - bread);
-
-    return bread;
-}

@@ -1,6 +1,8 @@
 #ifndef _LEXER_H
 #define _LEXER_H 1
 
+#include "ring.h"
+
 #include <assert.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -44,7 +46,7 @@
 #define TOKEN_VAL_KEYWORD_RETURN        0x18
 #define TOKEN_VAL_KEYWORD_VAR           0x19
 
-#define TOKEN_VAL_OPERATOR_AND_PUNC_PLUS                0x01
+#define TOKEN_VAL_OPERATOR_AND_PUNC_PLUS                0x2B // +
 #define TOKEN_VAL_OPERATOR_AND_PUNC_AMPERSAND           0x02
 #define TOKEN_VAL_OPERATOR_AND_PUNC_PLUS_ASSIGN         0x03
 #define TOKEN_VAL_OPERATOR_AND_PUNC_AND_ASSIGN          0x04
@@ -93,21 +95,6 @@
 #define TOKEN_VAL_OPERATOR_AND_PUNC_BIT_CLEAR_ASSIGN    0x2F
 #define TOKEN_VAL_OPERATOR_AND_PUNC_TILDE               0x30
 
-typedef struct Lexer {
-    FILE            *fp;
-    const char      *name;
-    unsigned char   *buf;
-    int             (*fill_buf)(void *dst, FILE *fp, int file_size, int pos);
-    void**          items; //TODO: strongly type this array
-    int             max_buf_size;
-    int             cur_buf_size;
-    int             file_size;
-    int             start;
-    int             pos;
-    int             width;
-    int             chunk;
-} Lexer;
-
 typedef struct Token {
     char            *filename;
     int             lineno;
@@ -117,6 +104,21 @@ typedef struct Token {
     unsigned char   tval;
 } Token;
 
+typedef struct Lexer {
+    FILE            *fp;
+    const char      *name;
+    unsigned char   *buf;
+    int             (*fill_buf)(void *dst, FILE *fp, int file_size, int pos);
+    RingBuf         *ring_buf;
+    int             max_buf_size;
+    int             cur_buf_size;
+    int             file_size;
+    int             start;
+    int             pos;
+    int             width;
+    int             chunk;
+} Lexer;
+
 struct StateFn;
 typedef struct StateFn (*StateHandler)(Lexer *lexer);
 struct StateFn {
@@ -125,7 +127,7 @@ struct StateFn {
 typedef struct StateFn StateFn;
 
 
-int     lexer_init(Lexer *lexer, FILE *fp, unsigned char *buf, size_t max_buf_size, size_t file_size, int(*fill_buf_cb)(void *dst, FILE *fp, int file_size, int pos));
+int     lexer_init(Lexer *lexer, FILE *fp, RingBuf *ring_buf, unsigned char *buf, size_t max_buf_size, size_t file_size, int(*fill_buf_cb)(void *dst, FILE *fp, int file_size, int pos));
 void    lexer_run(Lexer *lexer);
 
 #endif
