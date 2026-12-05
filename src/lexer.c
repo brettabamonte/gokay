@@ -95,7 +95,12 @@ static void lexer_emit(Lexer *lexer, TokenClass tclass)
 {
     //TODO: what to do if it's a noop?
     Token token;
-    if (lexer->pos > lexer->start)
+    if (tclass == TOKEN_CLASS_EOF)
+    {
+        token = (Token) { NULL, 0, tclass };
+        ringbuf_add(lexer->ring_buf, (void*)&token);
+    }
+    else if (lexer->pos > lexer->start)
     {
         token = (Token) { &lexer->buf[((lexer->chunk) ? (lexer->start - (lexer->max_buf_size * lexer->chunk)) : lexer->start)], lexer->pos - lexer->start, tclass };
         ringbuf_add(lexer->ring_buf, (void*)&token);

@@ -39,8 +39,8 @@ int ringbuf_add(RingBuf *ringbuf, void *item)
 
     volatile int target_w_idx = (*w_idx + 1) % ringbuf->len;
 
-    ////TODO: not sure we should use spin loop here. maybe instead return err value to client to have them handle
-    //while(*w_idx == *r_idx && *w_idx == 0)
+    //TODO: not sure we should use spin loop here. maybe instead return err value to client to have them handle
+    //while(*w_idx == *r_idx0)
     //    ;
 
     memcpy((u8 *)ringbuf->items + (ringbuf->item_size * *w_idx), item, ringbuf->item_size);
