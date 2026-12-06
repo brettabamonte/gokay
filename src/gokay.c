@@ -4,7 +4,7 @@
 #define STDIN               0
 #define TOKEN_CIR_BUF_SIZE  64
 #define CHUNK_SIZE          4096
-#define BUF_SIZE            128<<20 //128 MB
+#define BUF_SIZE            2<<20 //128 MB
 
 
 static int fill_buf(void *dst, size_t dst_size, FILE *fp, size_t f_size)
@@ -117,8 +117,28 @@ int main(int argc, char **argv)
     #ifdef WIN
         HANDLE lexer_thread = CreateThread(NULL, 0, &lexer_run, &lexer, 0, NULL); //TODO: should we get thread id ?
         HANDLE parser_thread = CreateThread(NULL, 0, &parser_run, &parser, 0, NULL); //TODO: should we get thread id ?
-        WaitForSingleObject(lexer_thread, INFINITE);
-        WaitForSingleObject(parser_thread, INFINITE);
+        const HANDLE threads[2] = { lexer_thread, parser_thread };
+        int thread_res = WaitForMultipleObjects(2, threads, 1, INFINITE);
+        switch (thread_res)
+        {
+            case WAIT_ABANDONED_0:
+            {
+                fprintf(stderr, "lexer thread has abandoned mutex object.");
+            } break;
+            case WAIT_ABANDONED_0 + 1:
+            {
+                fprintf(stderr, "parser thread has abandoned mutex object.");
+            } break;
+            case WAIT_TIMEOUT:
+            {
+                fprintf(stderr, "threads didnt complete in time.");
+            } break;
+            case WAIT_FAILED:
+            {
+                int failing_thread_err_code = GetLastError();
+                fprintf(stderr, "thread failed with error code: %d");
+            } break;
+        }
     #elif POSIX
         fprintf(stderr, "multi threaded lexical analysis not implemented.");
     #else
