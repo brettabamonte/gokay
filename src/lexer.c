@@ -28,23 +28,17 @@ static StateFn lex_whitespace(Lexer *lexer);
 
 /* public api */
 
-int lexer_init(Lexer *lexer, FILE *fp, RingBuf *ring_buf, unsigned char *buf, size_t max_buf_size, size_t file_size, int(*fill_buf_cb)(void *dst, FILE *fp, int file_size, int pos))
+int lexer_init(Lexer *lexer, RingBuf *ring_buf, unsigned char *buf, size_t file_size)
 {
-    assert(fill_buf_cb);
+    assert(lexer);
+    assert(ring_buf);
 
-    lexer->fp = fp;
     //lexer->name = ?;
     lexer->buf = buf;
-    lexer->fill_buf = fill_buf_cb;
     lexer->ring_buf = ring_buf;
-    lexer->max_buf_size = max_buf_size;
     lexer->file_size = file_size;
     lexer->start = 0;
     lexer->pos = 0;
-    lexer->chunk = 0;
-
-    if ((lexer->cur_buf_size = fill_buf_cb(buf, fp, file_size, 0)) < 1)
-        return -1; //TODO: better error handling
 
     return 0;
 }
@@ -57,38 +51,17 @@ void lexer_run(Lexer *lexer, unsigned char *buf, size_t n)
     return;
 }
 
-/* internal lexer functions */
-static inline int should_fill_buf(Lexer *lexer)
-{
-    if (lexer->pos == ((lexer->chunk * lexer->max_buf_size) + lexer->cur_buf_size))
-    {
-        lexer->chunk++;
-        return 1;
-    }
-    else
-        return 0;
-}
-
 //TODO: instead of int have token type or preprocessor directive
 static int lexer_next(Lexer *lexer)
 {
-    int pos_offset = (lexer->pos - (lexer->max_buf_size * lexer->chunk));
-    if (pos_offset + 1 >= lexer->cur_buf_size)
-        return -1; //TODO: better err handling
-    return lexer->buf[pos_offset + 1];
+    if (lexer->pos + 1 >= lexer->file_size)
+        return -1;
+    return (int) lexer->buf[lexer->pos + 1];
 }
 
 static int lexer_current(Lexer *lexer)
 {
-    int fill_buf_res;
-    if (should_fill_buf(lexer))
-    {
-        if((fill_buf_res = lexer->fill_buf(lexer->buf, lexer->fp, lexer->file_size, lexer->pos)) == -1)
-            return -1; //TODO: better err handling
-        else if (fill_buf_res == 0)
-            return -1; //TODO: better err handling / signal to client that eof reached
-    }
-    return lexer->buf[((lexer->chunk) ? (lexer->pos - (lexer->max_buf_size * lexer->chunk)) : lexer->pos)];
+    return (int) lexer->buf[lexer->pos];
 }
 
 static void lexer_emit(Lexer *lexer, TokenClass tclass)
@@ -98,12 +71,12 @@ static void lexer_emit(Lexer *lexer, TokenClass tclass)
     if (tclass == TOKEN_CLASS_EOF)
     {
         token = (Token) { NULL, 0, tclass };
-        ringbuf_add(lexer->ring_buf, (void*)&token);
+        ringbuf_add(lexer->ring_buf, token);
     }
     else if (lexer->pos > lexer->start)
     {
-        token = (Token) { &lexer->buf[((lexer->chunk) ? (lexer->start - (lexer->max_buf_size * lexer->chunk)) : lexer->start)], lexer->pos - lexer->start, tclass };
-        ringbuf_add(lexer->ring_buf, (void*)&token);
+        token = (Token) { &lexer->buf[lexer->start], lexer->pos - lexer->start, tclass };
+        ringbuf_add(lexer->ring_buf, token);
         lexer->start = lexer->pos;
     }
     return;
@@ -131,9 +104,9 @@ static void lexer_advance(Lexer *lexer)
 
 static int lexer_previous(Lexer *lexer)
 {
-    if ((lexer->pos - (lexer->max_buf_size * lexer->chunk)) == 0)
+    if (lexer->pos == 0)
         return -1;
-    return lexer->buf[((lexer->chunk) ? ((lexer->pos - 1) - (lexer->max_buf_size * lexer->chunk)) : lexer->pos - 1)];
+    return (int) lexer->buf[lexer->pos - 1];
 }
 
 /* internal state functions */
@@ -159,7 +132,16 @@ static StateFn lex_text(Lexer *lexer)
         } break;
         case 0x2F: // '/'
         {
-            return (StateFn) { lex_comment };
+            int next = lexer_next(lexer);
+            switch (next)
+            {
+                case 0x2A:
+                case 0x2F:
+                {
+                    lexer_advance(lexer);
+                    return (StateFn) { lex_comment };
+                } break;
+            }
         } break;
         case TOKEN_VAL_OPERATOR_AND_PUNC_PLUS:
         {
@@ -167,20 +149,17 @@ static StateFn lex_text(Lexer *lexer)
             lexer_emit(lexer, TOKEN_CLASS_OPERATORS_AND_PUNC);
             return (StateFn) { lex_text };
         } break;
-        default:
-        {
-            lexer_advance(lexer);
-            lexer_emit(lexer, TOKEN_CLASS_LITERAL);
-            return (StateFn) { lex_text };
-        }
     }
+    lexer_advance(lexer);
+    lexer_emit(lexer, TOKEN_CLASS_LITERAL);
+    return (StateFn) { lex_text };
 }
 
 static StateFn lex_comment(Lexer *lexer)
 {
-    int next;
-    next = lexer_next(lexer);
-    switch (next)
+    int curr;
+    curr = lexer_current(lexer);
+    switch (curr)
     {
         case 0x2A:
         {

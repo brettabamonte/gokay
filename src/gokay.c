@@ -2,28 +2,33 @@
 #include "gokay.h"
 
 #define STDIN               0
-#define CHUNK_SIZE          1024
 #define TOKEN_CIR_BUF_SIZE  64
+#define CHUNK_SIZE          4096
+#define BUF_SIZE            128<<20 //128 MB
 
-static int fill_buf(void *dst, FILE *fp, int file_size, int pos)
+
+static int fill_buf(void *dst, size_t dst_size, FILE *fp, size_t f_size)
 {
-    int remaining, btread, bread;
-    remaining = file_size - pos;
-    btread = remaining >= CHUNK_SIZE ? CHUNK_SIZE : remaining;
+    int remaining, btread, bread, i;
 
-    if ((bread = fread(dst, 1, btread, fp)) == 0)
-    {
-        if (feof(fp))
-            return 0;
-        else
+    bread = i = remaining = btread = 0;
+
+    do {
+        bread += i;
+        remaining = f_size - bread;
+        btread = remaining >= CHUNK_SIZE ? CHUNK_SIZE : remaining;
+    } while((i = fread((u8 *)dst+bread, 1, btread, fp)) > 0);
+
+    if (i == 0)
+        if (!feof(fp))
             return -1; //TODO: better err handling?
-    }
 
-    if (bread < CHUNK_SIZE)
-        memset((char*)dst+bread, '\0', CHUNK_SIZE - bread);
+    if (dst_size > bread)
+        memset((char*)dst+bread, '\0', dst_size - bread);
 
     return bread;
 }
+
 
 COMPILER_INTRINSIC static void usage(void)
 {
@@ -40,16 +45,16 @@ COMPILER_INTRINSIC static void usage(void)
 int main(int argc, char **argv)
 {
     FILE    *fp;
-    u8      buf[CHUNK_SIZE];
-    size_t  bytes_read;
-    long    file_size, file_pos;
+    u8      *buf;
+    long    file_size;
     char    *src_path;
     Parser  parser;
     Lexer   lexer;
     Token   tokens[TOKEN_CIR_BUF_SIZE];
     RingBuf ring_buf;
 
-    file_size = file_pos = 0;
+    buf = (u8 *)malloc(sizeof(*buf) * BUF_SIZE);
+    file_size = 0;
 
     if (argc > 3)
         usage();
@@ -103,35 +108,17 @@ int main(int argc, char **argv)
     }
     rewind(fp);
 
-    ringbuf_init(&ring_buf, &tokens, TOKEN_CIR_BUF_SIZE, sizeof(*tokens));
-    lexer_init(&lexer, fp, &ring_buf, buf, CHUNK_SIZE, file_size, &fill_buf);
+    fill_buf(buf, BUF_SIZE, fp, file_size);
+
+    ringbuf_init(&ring_buf, &tokens, TOKEN_CIR_BUF_SIZE);
+    lexer_init(&lexer, &ring_buf, buf, file_size);
     parser_init(&parser, &ring_buf);
 
     #ifdef WIN
         HANDLE lexer_thread = CreateThread(NULL, 0, &lexer_run, &lexer, 0, NULL); //TODO: should we get thread id ?
         HANDLE parser_thread = CreateThread(NULL, 0, &parser_run, &parser, 0, NULL); //TODO: should we get thread id ?
-        const HANDLE threads[2] = { lexer_thread, parser_thread };
-        int thread_res = WaitForMultipleObjects(2, threads, 1, INFINITE);
-        switch (thread_res)
-        {
-            case WAIT_ABANDONED_0:
-            {
-                fprintf(stderr, "lexer thread has abandoned mutex object.");
-            } break;
-            case WAIT_ABANDONED_0 + 1:
-            {
-                fprintf(stderr, "parser thread has abandoned mutex object.");
-            } break;
-            case WAIT_TIMEOUT:
-            {
-                fprintf(stderr, "threads didnt complete in time.");
-            } break;
-            case WAIT_FAILED:
-            {
-                int failing_thread_err_code = GetLastError();
-                fprintf(stderr, "thread failed with error code: %d");
-            } break;
-        }
+        WaitForSingleObject(lexer_thread, INFINITE);
+        WaitForSingleObject(parser_thread, INFINITE);
     #elif POSIX
         fprintf(stderr, "multi threaded lexical analysis not implemented.");
     #else

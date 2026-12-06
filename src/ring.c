@@ -1,50 +1,65 @@
 
 #include "ring.h"
 
-void ringbuf_init(RingBuf *ringbuf, void *items, int len, int item_size)
+/* public api */
+
+void ringbuf_init(RingBuf *ringbuf, Token *tokens, int len)
 {
     assert(ringbuf);
     assert(len > 0);
-    assert(item_size > 0);
 
-    ringbuf->items = items;
+    ringbuf->tokens = tokens;
     ringbuf->len = len;
-    ringbuf->item_size = item_size;
-    ringbuf->r_idx = ringbuf->w_idx = 0;
+    ringbuf->ridx = ringbuf->widx = 0;
+
+    #ifdef WIN
+    InitializeCriticalSection(&ringbuf->buf_lock);
+    InitializeConditionVariable(&ringbuf->buf_not_empty);
+    InitializeConditionVariable(&ringbuf->buf_not_full);
+
+    #elif POSIX
+    assert(0); //TODO not implemented
+    #endif
 
     return;
 }
 
-void *ringbuf_get(RingBuf *ringbuf)
+Token ringbuf_get(RingBuf *ringbuf)
 {
-    void *res;
-    volatile int *r_idx = &ringbuf->r_idx;
-    volatile int *w_idx = &ringbuf->w_idx;
-    volatile int offset = ringbuf->item_size * *r_idx;
+    Token res;
 
-    //TODO: spin loop is fine for now. look to use compiler intrinsics like _mm_sleep for x86/x64
-    while (*r_idx == *w_idx)
-        ;
+    #if WIN
+    EnterCriticalSection(&ringbuf->buf_lock);
 
-    res = (u8 *)ringbuf->items + offset;
-    ringbuf->r_idx = (*r_idx + 1) % ringbuf->len;
+    while(ringbuf->count == 0)
+        SleepConditionVariableCS(&ringbuf->buf_not_empty, &ringbuf->buf_lock, INFINITE);
+
+    res = ringbuf->tokens[ringbuf->ridx];
+    ringbuf->ridx = (ringbuf->ridx + 1) % ringbuf->len;
+    ringbuf->count--;
+
+    WakeConditionVariable(&ringbuf->buf_not_full);
+    LeaveCriticalSection(&ringbuf->buf_lock);
 
     return res;
+    #endif
 }
 
-int ringbuf_add(RingBuf *ringbuf, void *item)
+void ringbuf_add(RingBuf *ringbuf, Token token)
 {
-    volatile int *r_idx = &ringbuf->r_idx;
-    volatile int *w_idx = &ringbuf->w_idx;
+    #if WIN
+    EnterCriticalSection(&ringbuf->buf_lock);
 
-    volatile int target_w_idx = (*w_idx + 1) % ringbuf->len;
+    while(ringbuf->count == ringbuf->len)
+        SleepConditionVariableCS(&ringbuf->buf_not_full, &ringbuf->buf_lock, INFINITE);
 
-    //TODO: not sure we should use spin loop here. maybe instead return err value to client to have them handle
-    //while(*w_idx == *r_idx0)
-    //    ;
+    ringbuf->tokens[ringbuf->widx] = token;
+    ringbuf->widx = (ringbuf->widx + 1) % ringbuf->len;
+    ringbuf->count++;
 
-    memcpy((u8 *)ringbuf->items + (ringbuf->item_size * *w_idx), item, ringbuf->item_size);
-    ringbuf->w_idx = target_w_idx;
+    WakeConditionVariable(&ringbuf->buf_not_empty);
+    LeaveCriticalSection(&ringbuf->buf_lock);
 
-    return 1;
+    return;
+    #endif
 }

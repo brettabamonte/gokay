@@ -1,8 +1,8 @@
 #ifndef _PARSER_H
 #define _PARSER_H 1
 
-#include "lexer.h"
 #include "ring.h"
+#include "types.h"
 
 #include <assert.h>
 #include <stdio.h>
