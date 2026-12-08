@@ -2,12 +2,14 @@
 #include "parser.h"
 
 
-void parser_init(Parser *parser, RingBuf *ring_buf)
+void parser_init(Parser *parser, RingBuf *ring_buf, SymbolTable *symbol_table)
 {
     assert(parser);
     assert(ring_buf);
+    assert(symbol_table);
 
     parser->ring_buf = ring_buf;
+    parser->symbol_table = symbol_table;
 
     return;
 }

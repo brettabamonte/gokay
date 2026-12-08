@@ -5,40 +5,38 @@
 #include "lexer.h"
 
 
-static const char* KEYWORDS[] = {
-    "break", "default",  "func", "interface", "select",
-    "case", "defer", "go", "map", "struct", "chan", "else",
-    "goto", "package", "switch", "const", "fallthrough",
-    "if", "range", "type", "continue", "for", "import",
-    "return", "var"
-};
+#define NEWLINE(lexer) \
+    do {\
+        lexer->line_no++;\
+        lexer->col_no = 1;\
+    } while(0)
 
-static const char *OPERATORS_AND_PUNC[] = {
-    "+", "&", "+=", "&=", "&&", "==", "!=", "(", ")",
-    "-", "|", "-=", "|=", "||", "<" , "<=", "[", "]",
-    "*", "^", "*=", "^=", "<-", ">" , ">=", "{", "}",
-    "/", "<<", "/=","<<=", "++", "=", ":=", ",", ";",
-    "%", ">>", "%=",">>=", "--", "!", "...", ".", ":",
-    "&^", "&^=", "~"
-};
-
+/* helper lexer functions */
 static StateFn lex_text(Lexer *lexer);
 static StateFn lex_comment(Lexer *lexer);
 static StateFn lex_whitespace(Lexer *lexer);
 
+
+/* random helper functions */
+static int is_whitespace(int ch);
+
 /* public api */
 
-int lexer_init(Lexer *lexer, RingBuf *ring_buf, unsigned char *buf, size_t file_size)
+int lexer_init(Lexer *lexer, RingBuf *ring_buf, SymbolTable *symbol_table, unsigned char *buf, size_t file_size)
 {
     assert(lexer);
     assert(ring_buf);
+    assert(symbol_table);
 
     //lexer->name = ?;
     lexer->buf = buf;
     lexer->ring_buf = ring_buf;
+    lexer->symbol_table = symbol_table;
     lexer->file_size = file_size;
     lexer->start = 0;
     lexer->pos = 0;
+    lexer->line_no = 1;
+    lexer->col_no = 1;
 
     return 0;
 }
@@ -57,6 +55,14 @@ static int lexer_next(Lexer *lexer)
     if (lexer->pos + 1 >= lexer->file_size)
         return -1;
     return (int) lexer->buf[lexer->pos + 1];
+}
+
+static int lexer_peek(Lexer *lexer, int n)
+{
+    if (lexer->pos + n >= lexer->file_size)
+        return -1;
+
+    return (int) lexer->buf[lexer->pos + n];
 }
 
 static int lexer_current(Lexer *lexer)
@@ -99,6 +105,13 @@ static void lexer_ignore(Lexer *lexer)
 static void lexer_advance(Lexer *lexer)
 {
     lexer->pos++;
+    lexer->col_no++;
+    return;
+}
+static void lexer_advance_by(Lexer *lexer, int n)
+{
+    lexer->pos += n;
+    lexer->col_no += n;
     return;
 }
 
@@ -113,9 +126,9 @@ static int lexer_previous(Lexer *lexer)
 
 static StateFn lex_text(Lexer *lexer)
 {
-    int tmp;
-    tmp = lexer_current(lexer);
-    switch (tmp)
+    int curr;
+    curr = lexer_current(lexer);
+    switch (curr)
     {
         case 0:
         case -1:
@@ -123,14 +136,17 @@ static StateFn lex_text(Lexer *lexer)
             lexer_emit(lexer, TOKEN_CLASS_EOF);
             return (StateFn) { NULL };
         } break;
-        case 0x20: // space
-        case 0x09: // tab
-        case 0x0A: // newline
-        case 0x0D: // carriage return
+        case UTF8_SPACE:
+        case UTF8_TAB:
+        case UTF8_NEWLINE:
+        {
+            NEWLINE(lexer);
+        }
+        case UTF8_CARRIAGE_RETURN:
         {
             return (StateFn) { lex_whitespace };
         } break;
-        case 0x2F: // '/'
+        case UTF8_FORWARD_SLASH:
         {
             int next = lexer_next(lexer);
             switch (next)
@@ -143,8 +159,52 @@ static StateFn lex_text(Lexer *lexer)
                 } break;
             }
         } break;
-        case TOKEN_VAL_OPERATOR_AND_PUNC_PLUS:
+        case UTF8_PLUS:
         {
+            int next = lexer_next(lexer);
+
+            switch(next)
+            {
+                case 
+            }
+            lexer_advance(lexer);
+            lexer_emit(lexer, TOKEN_CLASS_OPERATORS_AND_PUNC);
+            return (StateFn) { lex_text };
+        } break;
+        case UTF8_AMPERSAND:
+        {
+            int next = lexer_next(lexer);
+
+            if (is_whitespace(next))
+            {
+                lexer_advance(lexer);
+                lexer_emit(lexer, TOKEN_CLASS_OPERATORS_AND_PUNC);
+            }
+            else if (next == UTF8_EQUAL)
+            {
+                next = lexer_peek(lexer, 2);
+                switch (next)
+                {
+                    case UTF8_SPACE:
+                    case UTF8_TAB:
+                    case UTF8_NEWLINE:
+                    {
+                        NEWLINE(lexer);
+                    }
+                    case UTF8_CARRIAGE_RETURN:
+                    {
+                        lexer_advance_by(lexer, 2);
+                        lexer_emit(lexer, TOKEN_CLASS_OPERATORS_AND_PUNC);
+                    } break;
+                    case UTF8_AMPERSAND:
+                    {
+                        lexer_advance_by(lexer, 2);
+                        lexer_emit(lexer, TOKEN_CLASS_OPERATORS_AND_PUNC);
+                    } break;
+                }
+            }
+            }
+            else if (next == UTF
             lexer_advance(lexer);
             lexer_emit(lexer, TOKEN_CLASS_OPERATORS_AND_PUNC);
             return (StateFn) { lex_text };
@@ -161,13 +221,13 @@ static StateFn lex_comment(Lexer *lexer)
     curr = lexer_current(lexer);
     switch (curr)
     {
-        case 0x2A:
+        case UTF8_ASTERISK:
         {
             while (1)
             {
-                if ((lexer_skip_until(lexer, 0x2A)) != 0)
+                if ((lexer_skip_until(lexer, UTF8_ASTERISK)) != 0)
                     return (StateFn) { NULL }; //TODO: emit useful error messaging when running into linting issue
-                if ((lexer_next(lexer)) == 0x2F)
+                if ((lexer_next(lexer)) == UTF8_FORWARD_SLASH)
                 {
                     lexer_advance(lexer);
                     lexer_advance(lexer);
@@ -182,9 +242,9 @@ static StateFn lex_comment(Lexer *lexer)
             }
 
         } break;
-        case 0x2F:
+        case UTF8_FORWARD_SLASH:
         {
-            if((lexer_skip_until(lexer, 0x0A)) == -1)
+            if((lexer_skip_until(lexer, UTF8_NEWLINE)) == -1)
                 return (StateFn) { NULL }; //TODO: emit useful error messaging when running into linting issue
             lexer_advance(lexer);
             lexer_ignore(lexer);
@@ -206,10 +266,13 @@ static StateFn lex_whitespace(Lexer *lexer)
         next = lexer_next(lexer);
         switch (next)
         {
-            case 0x20: // space
-            case 0x09: // tab
-            case 0x0A: // newline
-            case 0x0D: // carriage return
+            case UTF8_SPACE:
+            case UTF8_TAB:
+            case UTF8_NEWLINE:
+            {
+                NEWLINE(lexer);
+            }
+            case UTF8_CARRIAGE_RETURN:
             {
                 lexer_advance(lexer);
                 lexer_ignore(lexer);
@@ -224,4 +287,11 @@ static StateFn lex_whitespace(Lexer *lexer)
     }
 }
 
+/* random helper functions */
 
+static int is_whitespace(int ch)
+{
+    if (ch == UTF8_SPACE || ch == UTF8_TAB || ch == UTF8_NEWLINE || ch == UTF8_CARRIAGE_RETURN)
+        return 1;
+    return 0;
+}

@@ -2,8 +2,9 @@
 #define _GOKAY_H
 
 #include "lexer.h"
-#include "ring.h"
 #include "parser.h"
+#include "ring.h"
+#include "stable.h"
 #include "types.h"
 #include "utils.h"
 

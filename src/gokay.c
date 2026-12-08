@@ -44,14 +44,15 @@ COMPILER_INTRINSIC static void usage(void)
 
 int main(int argc, char **argv)
 {
-    FILE    *fp;
-    u8      *buf;
-    long    file_size;
-    char    *src_path;
-    Parser  parser;
-    Lexer   lexer;
-    Token   tokens[TOKEN_CIR_BUF_SIZE];
-    RingBuf ring_buf;
+    FILE        *fp;
+    u8          *buf;
+    long        file_size;
+    char        *src_path;
+    Lexer       lexer;
+    Parser      parser;
+    RingBuf     ring_buf;
+    SymbolTable symbol_table;
+    Token       tokens[TOKEN_CIR_BUF_SIZE];
 
     buf = (u8 *)malloc(sizeof(*buf) * BUF_SIZE);
     file_size = 0;
@@ -111,8 +112,9 @@ int main(int argc, char **argv)
     fill_buf(buf, BUF_SIZE, fp, file_size);
 
     ringbuf_init(&ring_buf, &tokens, TOKEN_CIR_BUF_SIZE);
-    lexer_init(&lexer, &ring_buf, buf, file_size);
-    parser_init(&parser, &ring_buf);
+    symbol_table_init(&symbol_table);
+    lexer_init(&lexer, &ring_buf, &symbol_table, buf, file_size);
+    parser_init(&parser, &ring_buf, &symbol_table);
 
     #ifdef WIN
         HANDLE lexer_thread = CreateThread(NULL, 0, &lexer_run, &lexer, 0, NULL); //TODO: should we get thread id ?
